@@ -4,13 +4,27 @@
 Fällt der Heimserver aus (Strom, Internet, Defekt), übernimmt der Ersatzserver automatisch die wichtigsten Webseiten
 und Dienste. Ist der Heimserver wieder da, wird alles zurückkopiert und zurückgeschaltet.
 
-> In der nordischen Sage bewacht Heimdall die Brücke zwischen den Welten – hier die zwischen Heimserver und Ersatzserver.
-
 ```
    Heimserver (Hauptserver)  ◀── WireGuard ──▶  Ersatzserver (feste IP, Heimdall läuft hier)
           ▲                                              │
           └──────── DNS zeigt normal hierher ────────────┘  im Notfall: DNS → Ersatzserver
 ```
+
+## Warum „Heimdall“?
+
+In der nordischen Sage ist **Heimdall** der Wächter der Götter. Er wohnt am Ende von **Bifröst**, der Regenbogenbrücke
+zwischen der Welt der Menschen und der Welt der Götter, und lässt sie nie aus den Augen. Er braucht weniger Schlaf als ein
+Vogel, sieht hundert Meilen weit – bei Tag und bei Nacht – und hört sogar das Gras wachsen. Naht Gefahr, bläst er in sein
+Horn **Gjallarhorn**, dass es in allen Welten zu hören ist.
+
+Genau das ist die Aufgabe dieses Projekts:
+
+| Heimdall in der Sage | Heimdall hier |
+|---|---|
+| bewacht die Brücke zwischen zwei Welten | bewacht die Verbindung zwischen **Heimserver** und **Ersatzserver** |
+| schläft nie, sieht und hört alles | prüft **jede Minute** – über den VPN-Tunnel **und** von außen über das Internet |
+| bläst bei Gefahr das Gjallarhorn | schickt eine **Mail**, sobald etwas nicht stimmt |
+| hält die Brücke offen | sorgt dafür, dass deine Seiten **erreichbar bleiben** – notfalls über den Ersatzserver |
 
 ## Was Heimdall macht
 
