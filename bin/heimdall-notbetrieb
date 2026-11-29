@@ -1,0 +1,139 @@
+#!/bin/bash
+# heimdall-notbetrieb an [--geplant] [--ausschalten] | aus | status
+#   an            Ersatzserver übernimmt: Dienste starten, Traefik-Router an, DNS → Ersatzserver, Mail
+#     --geplant     „Plan B“: vorher auf dem Hauptserver alles anhalten und ein letztes Mal spiegeln (kein Datenverlust)
+#     --ausschalten danach den Hauptserver herunterfahren
+#   aus           Rückkehr: Änderungen zurück auf den Hauptserver kopieren, DNS → Hauptserver, Ersatz wieder in Bereitschaft
+#   status        aktueller Zustand
+set -u
+LOGNAME_TEIL=notbetrieb
+. "$(dirname "$(readlink -f "$0")")/heimdall-lib.sh"
+DYN="$TRAEFIK_DYNAMIC/heimdall-notbetrieb.yml"
+WARTUNG=/etc/apache2/heimdall-wartung.conf
+exec 8>"$DATEN/.notbetrieb.lock"; flock -n 8 || { echo "heimdall-notbetrieb läuft schon"; exit 1; }
+say() { echo "$(date '+%F %T') $*" | tee -a "$DATEN/notbetrieb.log"; }
+
+dienste_start() {   # Datenbank-Dumps einspielen, Dienste starten (NOTBETRIEB=true → Traefik an)
+  local d
+  for d in $DIENSTE; do
+    dienst_laden "$d" || continue; local K="$DATEN/dienste/$d"
+    ( cd "$VERZEICHNIS" || exit 1
+      if [ "$DB_TYP" != keine ]; then docker compose up -d "$DB_DIENST" || exit 1
+        for i in $(seq 1 60); do
+          if [ "$DB_TYP" = postgres ]; then docker exec "$DB_CONTAINER" pg_isready -U "$DB_USER" >/dev/null 2>&1 && break
+          else docker exec "$DB_CONTAINER" sh -c 'mariadb -uroot -p"$MYSQL_ROOT_PASSWORD" -e "select 1"' >/dev/null 2>&1 && break; fi
+          sleep 2; done
+        if [ "$DB_TYP" = postgres ]; then
+          docker exec "$DB_CONTAINER" psql -q -U "$DB_USER" -d postgres -c "DROP DATABASE IF EXISTS $DB_NAME WITH (FORCE)" -c "CREATE DATABASE $DB_NAME OWNER $DB_USER" &&
+          docker exec -i "$DB_CONTAINER" pg_restore -U "$DB_USER" -d "$DB_NAME" --no-owner --role="$DB_USER" < "$K/db.dump" || exit 1
+        else
+          docker exec "$DB_CONTAINER" sh -c "mariadb -uroot -p\"\$MYSQL_ROOT_PASSWORD\" -e 'DROP DATABASE IF EXISTS $DB_NAME; CREATE DATABASE $DB_NAME CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci; GRANT ALL ON $DB_NAME.* TO \"\$MYSQL_USER\"@\"%\";'" &&
+          zcat "$K/db.sql.gz" | docker exec -i "$DB_CONTAINER" sh -c "exec mariadb -uroot -p\"\$MYSQL_ROOT_PASSWORD\" $DB_NAME" || exit 1
+        fi
+      fi
+      NOTBETRIEB=true docker compose up -d ) >> "$DATEN/notbetrieb.log" 2>&1 || say "WARNUNG: Dienst $d nicht vollständig gestartet"
+  done
+}
+dienste_stop() { local d; for d in $DIENSTE; do dienst_laden "$d" && (cd "$VERZEICHNIS" && docker compose down) >> "$DATEN/notbetrieb.log" 2>&1; done; }
+app_container() { local d c=""; for d in $DIENSTE; do dienst_laden "$d" && c="$c $APP_CONTAINER"; done; echo $c; }
+
+router_an() {
+  local regeln="Host(\`$HAUPT_DOMAIN\`)" hinweis="" h
+  for h in $HINWEIS_HOSTS; do hinweis="${hinweis:+$hinweis || }Host(\`$h\`)"; done
+  { echo "# AUTOMATISCH von Heimdall – nur im Notbetrieb vorhanden"; echo "http:"; echo "  routers:"
+    echo "    heimdall-haupt:"; echo "      rule: \"$regeln\""; echo "      entryPoints: [https]"; echo "      service: $APACHE_SERVICE"; echo "      tls: {certResolver: le}"
+    if [ -n "$hinweis" ]; then echo "    heimdall-hinweis:"; echo "      rule: \"$hinweis\""; echo "      entryPoints: [https]"; echo "      service: $APACHE_SERVICE"; echo "      tls: {certResolver: le}"; fi
+  } > "$DYN.neu" && mv -f "$DYN.neu" "$DYN"
+}
+
+case "${1:-status}" in
+status)
+  if [ -e "$DATEN/NOTBETRIEB" ]; then echo "NOTBETRIEB aktiv ($(cat "$DATEN/NOTBETRIEB")) seit $(stat -c %y "$DATEN/NOTBETRIEB" | cut -c1-16)"
+  else echo "Normalbetrieb ($NAME_HAUPT aktiv)"; fi
+  echo "Auto-Umschaltung: $([ "$AUTO_UMSCHALTUNG" = 1 ] && echo AN || echo aus)"
+  echo "Letzte Kopie: $( [ -s "$DATEN/letzte-kopie" ] && date -d @"$(cat "$DATEN/letzte-kopie")" '+%F %T' || echo –)"
+  echo "$NAME_HAUPT erreichbar: $(hssh true 2>/dev/null && echo ja || echo nein) · Heim-IP: $(haupt_ip) · DNS $HAUPT_DOMAIN: $(dig +short "$HAUPT_DOMAIN" ${DNS_PRUEF_SERVER:+@$DNS_PRUEF_SERVER} | tail -1)"
+  ;;
+an)
+  [ -e "$DATEN/NOTBETRIEB" ] && { echo "Notbetrieb läuft schon"; exit 0; }
+  ART=auto; AUS=0
+  for a in "${@:2}"; do case $a in --geplant) ART=geplant ;; --ausschalten) AUS=1 ;; esac; done
+  say "=== Notbetrieb AN ($ART)"
+  if [ $ART = geplant ]; then
+    hssh true || { say "$NAME_HAUPT nicht erreichbar – geplanter Wechsel nicht möglich, nimm „an“ ohne --geplant"; exit 1; }
+    say "$NAME_HAUPT: Dienste anhalten"
+    hssh "touch /etc/heimdall-uebernommen; docker stop $(app_container) >/dev/null 2>&1; systemctl stop apache2" || say "WARNUNG: Anhalten unvollständig"
+    say "letzte Kopie …"
+    "$HBIN/heimdall-spiegel" || { say "letzte Kopie FEHLGESCHLAGEN – Abbruch"; hssh "systemctl start apache2; docker start $(app_container) >/dev/null; rm -f /etc/heimdall-uebernommen"
+      mail "Plan B abgebrochen" "Die letzte Kopie ist fehlgeschlagen. $NAME_HAUPT läuft normal weiter." fehler; exit 1; }
+  fi
+  echo $ART > "$DATEN/NOTBETRIEB"; echo "$(date +%s) start $ART" >> "$DATEN/umschaltungen.log"
+  dienste_start; router_an; say "Traefik-Router an"
+  DNSERG=$("$HBIN/heimdall-dns" "$ERSATZ_IP" 2>&1); DNSRC=$?; echo "$DNSERG" >> "$DATEN/notbetrieb.log"
+  [ $AUS = 1 ] && { say "$NAME_HAUPT wird heruntergefahren"; hssh "shutdown -h +1 'Heimdall: Ersatzserver hat übernommen'" >/dev/null 2>&1; }
+  mail "Notbetrieb: $NAME_ERSATZ hat übernommen$([ $DNSRC = 0 ] || echo ' (DNS unvollständig!)')" "Art: $ART
+Seit: $(date '+%d.%m.%Y %H:%M')
+
+Auf $NAME_ERSATZ laufen jetzt: Webseiten ($HAUPT_DOMAIN)${DIENSTE:+, $DIENSTE}.
+${HINWEIS_HOSTS:+Offline-Seite für: $HINWEIS_HOSTS}
+$([ $ART = auto ] && echo "Zurück automatisch, wenn $NAME_HAUPT $RUECKKEHR_MINUTEN Minuten stabil läuft." || echo "Zurück nur auf Befehl: heimdall-notbetrieb aus")
+
+DNS:
+$DNSERG" notfall
+  ;;
+aus)
+  [ -e "$DATEN/NOTBETRIEB" ] || { echo "Kein Notbetrieb aktiv"; exit 0; }
+  hssh true || { say "Rückkehr: $NAME_HAUPT nicht erreichbar"; exit 1; }
+  say "=== Rückkehr zu $NAME_HAUPT"
+  abbruch() { say "FEHLER bei der Rückkehr: $* – bleibt im Notbetrieb"; rm -f "$WARTUNG"; systemctl reload apache2
+    for d in $DIENSTE; do dienst_laden "$d" && (cd "$VERZEICHNIS" && NOTBETRIEB=true docker compose up -d) >> "$DATEN/notbetrieb.log" 2>&1; done
+    date '+%F %T' > "$DATEN/RUECKKEHR-FEHLER"
+    mail "Rückkehr zu $NAME_HAUPT abgebrochen" "$NAME_ERSATZ bleibt im Notbetrieb, alles läuft dort weiter.
+Grund: $*
+Automatisch wird es nicht noch einmal versucht." fehler; exit 1; }
+  # 1) Ersatz einfrieren: Webseiten zeigen kurz die Offline-Seite, App-Container aus
+  printf 'RewriteEngine On\nRewriteCond %%{REQUEST_URI} !^/_offline/\nRewriteRule ^ /_offline/index.html [L]\n' > "$WARTUNG"; systemctl reload apache2
+  for d in $DIENSTE; do dienst_laden "$d" && docker stop $APP_CONTAINER >/dev/null 2>&1; done
+  T="$DATEN/rueck"; rm -rf "$T"; mkdir -p "$T"
+  # 2) Dienste: Dump hier → einspielen dort, Daten zurück
+  hssh "docker stop $(app_container) >/dev/null 2>&1" || abbruch "Apps auf $NAME_HAUPT anhalten"
+  for d in $DIENSTE; do
+    dienst_laden "$d" || continue
+    case "$DB_TYP" in
+      postgres) docker exec "$DB_CONTAINER" pg_dump -U "$DB_USER" -Fc "$DB_NAME" > "$T/$d.dump" || abbruch "pg_dump $d"
+        hssh "docker exec $DB_CONTAINER psql -q -U $DB_USER -d postgres -c 'DROP DATABASE IF EXISTS $DB_NAME WITH (FORCE)' -c 'CREATE DATABASE $DB_NAME OWNER $DB_USER'" &&
+        hssh_in "docker exec -i $DB_CONTAINER pg_restore -U $DB_USER -d $DB_NAME --no-owner --role=$DB_USER" < "$T/$d.dump" || abbruch "DB $d" ;;
+      mariadb) docker exec "$DB_CONTAINER" sh -c "exec mariadb-dump -uroot -p\"\$MYSQL_ROOT_PASSWORD\" --single-transaction --routines --triggers $DB_NAME" > "$T/$d.sql" || abbruch "dump $d"
+        hssh "docker exec $DB_CONTAINER sh -c \"mariadb -uroot -p\\\"\\\$MYSQL_ROOT_PASSWORD\\\" -e 'DROP DATABASE IF EXISTS $DB_NAME; CREATE DATABASE $DB_NAME CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;'\"" &&
+        hssh_in "docker exec -i $DB_CONTAINER sh -c 'exec mariadb -uroot -p\"\$MYSQL_ROOT_PASSWORD\" $DB_NAME'" < "$T/$d.sql" || abbruch "DB $d" ;;
+    esac
+    for o in $ORDNER; do rsync -a --delete -e "ssh $SSHO" "$VERZEICHNIS/$o/" "$HAUPT_SSH:$VERZEICHNIS/$o/" || abbruch "Daten $d/$o"; done
+    for v in $VOLUMES; do rsync -a --delete -e "ssh $SSHO" "/var/lib/docker/volumes/$v/_data/" "$HAUPT_SSH:/var/lib/docker/volumes/$v/_data/" || abbruch "Volume $v"; done
+  done
+  # 3) Webseiten: SQLite per .backup, dann alle Dateien, die hier NEUER sind (nichts wird gelöscht)
+  if [ -n "$WEBROOT" ]; then
+    for db in $(cd "$WEBROOT" && find . -name node_modules -prune -o \( -name '*.sqlite' -o -name '*.db' \) -type f -print | while read f; do head -c 15 "$f" | grep -q 'SQLite format 3' && echo "${f#./}"; done); do
+      sqlite3 "$WEBROOT/$db" ".backup '$T/x.sqlite'" || abbruch "sqlite $db"
+      hssh "rm -f '$WEBROOT/$db-wal' '$WEBROOT/$db-shm'"
+      rsync -t --inplace -e "ssh $SSHO" "$T/x.sqlite" "$HAUPT_SSH:$WEBROOT/$db" || abbruch "rsync $db"
+    done
+    rsync -rt --inplace --update --exclude node_modules --exclude .git --exclude '*.bak*' --exclude /index.html \
+      --exclude '*.sqlite' --exclude '*.sqlite-wal' --exclude '*.sqlite-shm' --exclude '*.db' --exclude '*.db-wal' --exclude '*.db-shm' \
+      -e "ssh $SSHO" "$WEBROOT/" "$HAUPT_SSH:$WEBROOT/" || abbruch "rsync $WEBROOT"
+  fi
+  # 4) Hauptserver wieder an, DNS zurück, Ersatz in Bereitschaft
+  hssh "systemctl start apache2; docker start $(app_container) >/dev/null 2>&1; rm -f /etc/heimdall-uebernommen" || abbruch "Start auf $NAME_HAUPT"
+  sleep 20
+  IP=$(haupt_ip); [ -n "$IP" ] || abbruch "Heim-IP von $NAME_HAUPT unbekannt (WireGuard)"
+  DNSERG=$("$HBIN/heimdall-dns" "$IP" 2>&1); DNSRC=$?; echo "$DNSERG" >> "$DATEN/notbetrieb.log"
+  rm -f "$DYN" "$WARTUNG"; systemctl reload apache2; dienste_stop
+  rm -f "$DATEN/NOTBETRIEB" "$DATEN/ok-zaehler" "$DATEN/RUECKKEHR-FEHLER"; rm -rf "$T"
+  echo "$(date +%s) ende" >> "$DATEN/umschaltungen.log"; say "Rückkehr fertig, DNS → $IP"
+  "$HBIN/heimdall-spiegel" >> "$DATEN/notbetrieb.log" 2>&1 8>&- &
+  mail "Zurück auf $NAME_HAUPT$([ $DNSRC = 0 ] || echo ' (DNS unvollständig!)')" "Alle Änderungen aus dem Notbetrieb sind zurückkopiert, $NAME_HAUPT ist wieder der Hauptserver.
+
+DNS:
+$DNSERG" ok
+  ;;
+*) echo "Aufruf: $0 an [--geplant] [--ausschalten] | aus | status"; exit 2 ;;
+esac

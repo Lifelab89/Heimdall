@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Gerade offline</title>
+<style>
+  :root { --bg:#eef2f7; --karte:#ffffff; --text:#1f2a37; --leise:#5b6878; --akzent:#2f6fde; --rand:#d9e1ec; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#10151d; --karte:#1a2230; --text:#e6ebf2; --leise:#9aa7b8; --akzent:#6ea1ff; --rand:#2a3546; } }
+  * { box-sizing:border-box; }
+  body { margin:0; min-height:100vh; display:flex; align-items:center; justify-content:center; padding:16px;
+         background:var(--bg); color:var(--text); font:17px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; }
+  .karte { max-width:460px; width:100%; background:var(--karte); border:1px solid var(--rand); border-radius:18px;
+           padding:32px 28px; text-align:center; box-shadow:0 10px 30px rgba(0,0,0,.08); }
+  .symbol { font-size:52px; line-height:1; margin-bottom:10px; }
+  h1 { font-size:1.45rem; margin:0 0 8px; }
+  p { margin:0 0 14px; color:var(--leise); }
+  .dienst { display:inline-block; font-size:.85rem; padding:3px 10px; border-radius:99px; border:1px solid var(--rand); color:var(--leise); margin-bottom:16px; }
+  a.mail { display:inline-block; margin-top:6px; padding:11px 20px; border-radius:12px; background:var(--akzent); color:#fff;
+           text-decoration:none; font-weight:600; }
+  a.mail:hover { filter:brightness(1.08); }
+  .klein { font-size:.85rem; margin-top:18px; }
+</style>
+</head>
+<body>
+<main class="karte">
+  <div class="symbol">🔌</div>
+  <h1>Der Server ist gerade offline</h1>
+  <div class="dienst" id="dienst">example.org</div>
+  <p>Diese Seite ist im Moment nicht erreichbar. Wir arbeiten daran – bitte versuch es später noch einmal.</p>
+  <p>Bei Fragen schreib mir einfach eine E-Mail:</p>
+  <a class="mail" href="mailto:<du@example.org>?subject=Frage%20zum%20Server">✉️ <du@example.org></a>
+  <p class="klein">Danke für deine Geduld! – <Dein Name></p>
+</main>
+<script>
+  try { var h = location.hostname; if (h && h !== 'localhost') document.getElementById('dienst').textContent = h; } catch (e) {}
+</script>
+</body>
+</html>

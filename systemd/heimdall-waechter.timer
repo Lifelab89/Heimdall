@@ -1,0 +1,7 @@
+[Unit]
+Description=Heimdall Wächter – Hauptserver überwachen, ggf. umschalten (Zeitplan)
+[Timer]
+OnCalendar=*:*:30
+Persistent=true
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,111 @@
+#!/usr/bin/env python3
+# mail-schoen – Mail-Baukasten von Heimdall: HTML-Mails mit Farbe und Icons (+ Textfassung), Versand per msmtp.
+# Aufruf:  mail-schoen --art auto|warnung|fehler|ok|info|notfall --betreff "…" --an du@example.org [--server Name] < text
+# Text: normale Zeilen = Absätze; Zeilen mit „• “ = Liste; Zeilen „Schlüssel: Wert“ direkt nacheinander = Tabelle;
+#       Zeilen mit 3 Leerzeichen am Anfang = Code/Befehl; Links werden anklickbar.
+# Verschickt multipart (Text + HTML) per msmtp. Betreff: „[Server: X] <Icon> …“.
+import argparse, html, re, subprocess, sys
+from email.message import EmailMessage
+from email.utils import formatdate, make_msgid
+
+ARTEN = {
+    'warnung': ('⚠️', '#d97706', '#fff7ed', 'Warnung'),
+    'fehler':  ('❌', '#dc2626', '#fef2f2', 'Fehler'),
+    'ok':      ('✅', '#16a34a', '#f0fdf4', 'Alles in Ordnung'),
+    'info':    ('ℹ️', '#2563eb', '#eff6ff', 'Info'),
+    'notfall': ('🛟', '#ea580c', '#fff7ed', 'Notbetrieb'),
+}
+
+def html_text(text):
+    teile, liste, tabelle, code = [], [], [], []
+    def flush():
+        nonlocal liste, tabelle, code
+        if liste:
+            teile.append('<ul style="margin:8px 0 14px 18px;padding:0">' + ''.join(f'<li style="margin:3px 0">{x}</li>' for x in liste) + '</ul>'); liste = []
+        if tabelle:
+            teile.append('<table style="border-collapse:collapse;margin:6px 0 14px;width:100%">' + ''.join(
+                f'<tr><td style="padding:5px 12px 5px 0;color:#6b7280;white-space:nowrap;vertical-align:top">{k}</td>'
+                f'<td style="padding:5px 0;font-weight:600">{v}</td></tr>' for k, v in tabelle) + '</table>'); tabelle = []
+        if code:
+            teile.append('<pre style="background:#111827;color:#e5e7eb;border-radius:8px;padding:10px 12px;font-size:13px;'
+                         'overflow-x:auto;margin:6px 0 14px">' + '\n'.join(code) + '</pre>'); code = []
+    def verlinken(t):
+        return re.sub(r'(https?://[^\s<]+)', r'<a href="\1" style="color:#2563eb">\1</a>', t)
+    for z in text.rstrip().split('\n'):
+        if z.startswith('   ') and z.strip():
+            if liste or tabelle: flush()
+            code.append(html.escape(z[3:])); continue
+        e = html.escape(z.strip())
+        if not e:
+            flush(); continue
+        if e.startswith(('• ', '- ')):
+            if tabelle or code: flush()
+            liste.append(verlinken(e[2:])); continue
+        m = re.match(r'^([^:]{1,28}):\s+(.+)$', e)
+        if m and not e.startswith(('Hallo', 'http')) and ('http' not in m.group(1)):
+            if liste or code: flush()
+            tabelle.append((m.group(1), verlinken(m.group(2)))); continue
+        flush()
+        teile.append(f'<p style="margin:0 0 12px">{verlinken(e)}</p>')
+    flush()
+    return '\n'.join(teile)
+
+def auto_art(b):
+    t = b.lower()
+    if any(w in t for w in ("fehler", "❌", "⛔", "abgebrochen", "kaputt", "fehlgeschlagen", "failed", "nicht erreichbar")): return "fehler"
+    if any(w in t for w in ("notbetrieb", "plan b", "🅱", "🛟")): return "notfall"
+    if any(w in t for w in ("entwarnung", "wieder ok", "✅", "zurück auf", "alles ok")): return "ok"
+    if any(w in t for w in ("warnung", "⚠", "unvollständig", "nicht erreichbar", "geändert", "prüfen")): return "warnung"
+    return "info"
+
+def bauen(art, betreff, text, server, absender='Heimdall <heimdall@localhost>', grafana='', status=''):
+    if art == "auto": art = auto_art(betreff)
+    betreff = re.sub(r"^[^\w\[(„\"]+", "", betreff).strip() or betreff   # eigenes Icon kommt vorn dran
+    icon, farbe, hell, titel = ARTEN.get(art, ARTEN['info'])
+    kopf = f'[Server: {server}] ' if server else ''
+    voll = f'{kopf}{icon} {betreff}'
+    body = f'''<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light dark"></head>
+<body style="margin:0;padding:16px;background:#f3f4f6;font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#111827">
+<div style="max-width:560px;margin:0 auto;background:#ffffff;border-radius:14px;overflow:hidden;border:1px solid #e5e7eb">
+  <div style="background:{farbe};color:#ffffff;padding:16px 20px">
+    <div style="font-size:13px;opacity:.9;letter-spacing:.3px">{html.escape(titel)}{(' · Server ' + html.escape(server)) if server else ''}</div>
+    <div style="font-size:19px;font-weight:700;margin-top:4px">{icon} {html.escape(betreff)}</div>
+  </div>
+  <div style="padding:18px 20px;font-size:15px;line-height:1.5;background:{hell}">
+{html_text(text)}
+  </div>
+  <div style="padding:12px 20px;font-size:12px;color:#6b7280;border-top:1px solid #e5e7eb">
+    {(f'📊 <a href="{html.escape(grafana)}" style="color:#6b7280">Grafana</a> · ') if grafana else ''}{(f'🚦 <a href="{html.escape(status)}" style="color:#6b7280">Status</a> · ') if status else ''}🛡️ Heimdall{(' auf ' + html.escape(server)) if server else ''}
+  </div>
+</div></body></html>'''
+    msg = EmailMessage()
+    msg['Subject'] = voll
+    msg['From'] = absender
+    msg['Date'] = formatdate(localtime=True)
+    msg['Message-ID'] = make_msgid(domain=(absender.split("@")[-1].strip("> ") or "localhost"))
+    msg.set_content(f'{icon} {betreff}\n\n{text.rstrip()}\n\n– Heimdall{(" auf " + server) if server else ""}\n')
+    msg.add_alternative(body, subtype='html')
+    return msg
+
+if __name__ == '__main__':
+    a = argparse.ArgumentParser()
+    a.add_argument('--art', default='auto'); a.add_argument('--betreff', required=True)
+    a.add_argument('--server', default=''); a.add_argument('--an', required=True)
+    a.add_argument('--absender', default='Heimdall <heimdall@localhost>'); a.add_argument('--grafana', default=''); a.add_argument('--status', default='')
+    a.add_argument('--nur-zeigen', action='store_true')
+    a.add_argument('--roh', action='store_true', help='stdin ist eine fertige Mail „Subject: …\\n\\nText“ (für alte Skripte: … | mail-schoen --roh)')
+    if '--roh' in sys.argv and '--betreff' not in sys.argv: sys.argv += ['--betreff', '-']
+    x = a.parse_args()
+    eingabe = sys.stdin.read()
+    if x.roh:
+        kopf, _, rumpf = eingabe.replace('\r\n', '\n').partition('\n\n')
+        sub = next((z[8:].strip() for z in kopf.split('\n') if z.lower().startswith('subject:')), 'Meldung')
+        mm = re.match(r'^\[Server:\s*([^\]]+)\]\s*(.*)$', sub)
+        x.server, x.betreff = (mm.group(1), mm.group(2)) if mm else (x.server, sub)
+        eingabe = rumpf
+    m = bauen(x.art, x.betreff, eingabe, x.server, x.absender, x.grafana, x.status)
+    m['To'] = x.an
+    if x.nur_zeigen:
+        print(m.as_string()[:3000]); sys.exit(0)
+    sys.exit(subprocess.run(['msmtp', x.an], input=m.as_bytes()).returncode)

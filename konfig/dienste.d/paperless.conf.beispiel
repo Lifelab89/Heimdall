@@ -1,0 +1,11 @@
+# Beispiel: ein Docker-Compose-Dienst, der gespiegelt und im Notbetrieb auf dem Ersatzserver gestartet wird.
+# Datei als /etc/heimdall/dienste.d/<name>.conf ablegen und <name> in DIENSTE= (heimdall.conf) eintragen.
+VERZEICHNIS="/root/docker/paperless"    # compose-Ordner – gleicher Pfad auf beiden Servern
+APP_CONTAINER="paperless"               # Container, die im Notbetrieb laufen und auf dem Hauptserver angehalten werden
+DB_TYP="postgres"                       # postgres | mariadb | keine
+DB_CONTAINER="paperless-db"
+DB_NAME="paperless"
+DB_USER="paperless"                     # nur postgres (mariadb nutzt root mit $MYSQL_ROOT_PASSWORD im Container)
+DB_DIENST="paperless-db"                # Name des DB-Dienstes in der docker-compose.yml
+ORDNER="data media"                     # Unterordner von VERZEICHNIS, die kopiert werden (Leerzeichen-getrennt)
+VOLUMES=""                              # zusätzlich Docker-Volumes, z. B. "meindienst_storage"

@@ -1,0 +1,7 @@
+[Unit]
+Description=Heimdall Spiegel – Kopie vom Hauptserver
+After=network-online.target
+[Service]
+Type=oneshot
+ExecStart=/opt/heimdall/bin/heimdall-spiegel
+Nice=10

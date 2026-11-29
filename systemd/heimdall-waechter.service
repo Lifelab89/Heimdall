@@ -1,0 +1,7 @@
+[Unit]
+Description=Heimdall Wächter – Hauptserver überwachen, ggf. umschalten
+After=network-online.target
+[Service]
+Type=oneshot
+ExecStart=/opt/heimdall/bin/heimdall-waechter
+Nice=10

@@ -1,0 +1,55 @@
+# ─────────────────────────────────────────────────────────────────────────────
+#  Heimdall – Einstellungen   (kopieren nach /etc/heimdall/heimdall.conf, chmod 600)
+#  Format: NAME="Wert" – keine Leerzeichen ums =. Alle Werte mit <…> MÜSSEN angepasst werden.
+# ─────────────────────────────────────────────────────────────────────────────
+
+# ── Namen und Mail ───────────────────────────────────────────────────────────
+NAME_HAUPT="Heimserver"                 # wie der Hauptserver in Mails und Anzeigen heißt
+NAME_ERSATZ="Ersatzserver"              # wie dieser Server (auf dem Heimdall läuft) heißt
+MAIL_AN="<du@example.org>"              # wer die Meldungen bekommt (msmtp muss eingerichtet sein)
+MAIL_ABSENDER="Heimdall <server@example.org>"   # <- anpassen
+LINK_GRAFANA=""                         # optional, erscheint unten in den Mails, z. B. https://grafana.example.org
+LINK_STATUS=""                          # optional, z. B. https://status.example.org
+
+# ── Hauptserver (wird bewacht) ───────────────────────────────────────────────
+HAUPT_SSH="root@<10.0.0.10>"            # SSH-Ziel über WireGuard/VPN (Schlüssel-Login ohne Passwort!)
+HAUPT_WG_PEER="<WireGuard-Public-Key des Hauptservers>"   # daran erkennt Heimdall dessen aktuelle Heim-IP
+HAUPT_WG_DEV="wg0"
+HAUPT_DOMAIN="<example.org>"            # Hauptadresse – für die HTTPS-Probe und den Spiegel der Webseiten
+
+# ── Ersatzserver (dieser Server) ─────────────────────────────────────────────
+ERSATZ_IP="<203.0.113.10>"              # feste öffentliche IP dieses Servers
+
+# ── DNS (DynDNS, Protokoll dyndns2 – z. B. Strato, DuckDNS, dynv6, No-IP …) ───
+DYNDNS_DATEI="/etc/heimdall/dyndns.json"      # Zugangsdaten, siehe dyndns.json.beispiel (chmod 600)
+DNS_PRUEF_SERVER="<ns1.dein-anbieter.de>"     # autoritativer Nameserver deiner Domain (zum Prüfen)
+# Tipp: Unterdomains als CNAME auf HAUPT_DOMAIN anlegen → nur HAUPT_DOMAIN muss umgestellt werden.
+
+# ── Was gespiegelt wird ─────────────────────────────────────────────────────
+WEBROOT="/var/www/html"                 # Webseiten (PHP/HTML) – gleicher Pfad auf beiden Servern
+DIENSTE=""                              # Docker-Dienste, je eine Datei /etc/heimdall/dienste.d/<name>.conf, z. B. "paperless gitea"
+HINWEIS_HOSTS=""                        # Adressen, die NICHT gespiegelt werden → zeigen im Notbetrieb die Offline-Seite
+                                        # z. B. "cloud.example.org fotos.example.org"
+
+# ── Traefik (Reverse-Proxy) ──────────────────────────────────────────────────
+TRAEFIK_DYNAMIC="/root/docker/traefik/dynamic"            # file-provider-Ordner auf diesem Server
+TRAEFIK_ACME="/root/docker/traefik/letsencrypt/acme.json" # Zertifikate dieses Servers
+TRAEFIK_ACME_IM_CONTAINER="/letsencrypt"                   # wie der Ordner von acme.json im Traefik-Container heißt
+HAUPT_ACME="/root/docker/traefik/letsencrypt/acme.json"   # Zertifikate auf dem Hauptserver (werden kopiert)
+APACHE_SERVICE="apache2-service"        # Traefik-Service, der auf den Apache dieses Servers zeigt
+ZERT_DOMAINS="<example.org cloud.example.org>"           # welche Zertifikate vom Hauptserver kopiert werden
+
+# ── Zeiten und Grenzen ───────────────────────────────────────────────────────
+AUSFALL_MINUTEN=5                       # so lange muss der Hauptserver weg sein, bis übernommen wird
+AUSFALL_MINUTEN_WARTUNG=20              # dasselbe im Wartungsfenster (unten)
+WARTUNG_FENSTER="So 22:55-Mo 01:30"     # z. B. Updates mit Neustart; leer = keins
+RUECKKEHR_MINUTEN=30                    # so lange muss der Hauptserver stabil laufen, bis zurückgeschaltet wird
+AUTO_UMSCHALTUNG=0                      # 1 = automatisch umschalten; 0 = nur Mail (erst nach einem Probelauf auf 1!)
+ZERTIFIKAT_TAGE=14                      # im Notbetrieb: Kopien mit weniger Resttagen ersetzt Traefik selbst
+KOPIE_FEHLT_MAIL_NACH=2                 # so viele Kopien hintereinander mit fehlenden Dateien, bis Mail kommt
+
+# ── Grafana / Prometheus (optional) ──────────────────────────────────────────
+TEXTFILE_DIR=""                         # node_exporter-textfile-Ordner, z. B. /var/lib/node_exporter/textfile; leer = aus
+
+# ── Ordner (normalerweise so lassen) ─────────────────────────────────────────
+DATEN="/var/lib/heimdall"               # Zustand, Logs, Kopien der Datenbanken

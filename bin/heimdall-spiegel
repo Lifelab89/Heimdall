@@ -1,0 +1,95 @@
+#!/bin/bash
+# heimdall-spiegel – kopiert alle 15 Minuten (heimdall-spiegel.timer) vom Hauptserver auf diesen Ersatzserver:
+#   1. Webseiten (WEBROOT) 1:1, SQLite-Datenbanken konsistent per „.backup“
+#   2. Docker-Dienste (DIENSTE): Datenordner, Volumes, Datenbank-Dump, docker-compose.yml (Images per Digest gleich)
+#   3. HTTPS-Zertifikate (ZERT_DOMAINS) für sofort gültiges HTTPS im Notbetrieb
+#   4. Prüfung „Kopie vollständig“ (Dateien zählen)
+# Läuft NICHT im Notbetrieb (sonst würden Änderungen auf dem Ersatzserver überschrieben).
+set -u
+LOGNAME_TEIL=spiegel
+. "$(dirname "$(readlink -f "$0")")/heimdall-lib.sh"
+exec 9>"$DATEN/.spiegel.lock"; flock -n 9 || exit 0
+[ -e "$DATEN/NOTBETRIEB" ] && { log "Notbetrieb aktiv – nichts gespiegelt"; exit 0; }
+
+fehler() {
+  log "FEHLER: $*"
+  local m="$DATEN/.letzte-fehlermail"
+  if [ ! -e "$m" ] || [ $(( $(date +%s) - $(stat -c %Y "$m") )) -gt 21600 ]; then
+    mail "Kopie vom $NAME_HAUPT fehlgeschlagen" "Die Kopie vom $NAME_HAUPT auf $NAME_ERSATZ ist fehlgeschlagen.
+
+Schritt: $*
+Log: $DATEN/spiegel.log
+
+Bleibt das so, ist die Kopie veraltet – im Notfall fehlt dann etwas." fehler && touch "$m"
+  fi
+  exit 1
+}
+hssh true 2>/dev/null || { log "$NAME_HAUPT nicht erreichbar – übersprungen"; exit 0; }
+RS=(rsync -a --delete -e "ssh $SSHO"); DBS=""
+SQL_AUS=(--exclude '*.sqlite' --exclude '*.sqlite-wal' --exclude '*.sqlite-shm' --exclude '*.db' --exclude '*.db-wal' --exclude '*.db-shm')
+
+# ── 1. Webseiten ────────────────────────────────────────────────────────────
+if [ -n "$WEBROOT" ]; then
+  mkdir -p "$WEBROOT"
+  "${RS[@]}" --chown=www-data:www-data --exclude node_modules --exclude .git --exclude '*.bak*' --exclude /index.html \
+    "${SQL_AUS[@]}" "$HAUPT_SSH:$WEBROOT/" "$WEBROOT/" || fehler "rsync $WEBROOT"
+  DBS=$(hssh "cd '$WEBROOT' && find . -name node_modules -prune -o \( -name '*.sqlite' -o -name '*.db' \) -type f -print | while read f; do head -c 15 \"\$f\" | grep -q 'SQLite format 3' && echo \"\${f#./}\"; done") || fehler "SQLite-Liste"
+  hssh "rm -rf /tmp/heimdall-sqlite && mkdir -p /tmp/heimdall-sqlite" || fehler "tmp auf $NAME_HAUPT"
+  for db in $DBS; do
+    t=$(echo "$db" | tr '/' '_')
+    hssh "sqlite3 '$WEBROOT/$db' \".backup '/tmp/heimdall-sqlite/$t'\"" || fehler "sqlite .backup $db"
+    mkdir -p "$(dirname "$WEBROOT/$db")"
+    "${RS[@]}" --chown=www-data:www-data "$HAUPT_SSH:/tmp/heimdall-sqlite/$t" "$WEBROOT/$db.neu" || fehler "rsync $db"
+    mv -f "$WEBROOT/$db.neu" "$WEBROOT/$db" && rm -f "$WEBROOT/$db-wal" "$WEBROOT/$db-shm"
+  done
+  hssh "rm -rf /tmp/heimdall-sqlite"
+fi
+
+# ── 2. Docker-Dienste ───────────────────────────────────────────────────────
+digest() { hssh "docker image inspect -f '{{index .RepoDigests 0}}' \$(docker inspect -f '{{.Image}}' $1)" 2>/dev/null; }
+for d in $DIENSTE; do
+  dienst_laden "$d" || fehler "Einstellungen für Dienst $d"
+  K="$DATEN/dienste/$d"; mkdir -p "$K" "$VERZEICHNIS"
+  for o in $ORDNER; do mkdir -p "$VERZEICHNIS/$o"; "${RS[@]}" "$HAUPT_SSH:$VERZEICHNIS/$o/" "$VERZEICHNIS/$o/" || fehler "rsync $d/$o"; done
+  for v in $VOLUMES; do
+    docker volume inspect "$v" >/dev/null 2>&1 || docker volume create "$v" >/dev/null || fehler "Volume $v"
+    "${RS[@]}" "$HAUPT_SSH:/var/lib/docker/volumes/$v/_data/" "/var/lib/docker/volumes/$v/_data/" || fehler "rsync Volume $v"
+  done
+  case "$DB_TYP" in
+    postgres) hssh "docker exec $DB_CONTAINER pg_dump -U $DB_USER -Fc $DB_NAME" > "$K/db.dump.neu" && [ -s "$K/db.dump.neu" ] \
+                && mv -f "$K/db.dump.neu" "$K/db.dump" || fehler "pg_dump $d" ;;
+    mariadb)  hssh "docker exec $DB_CONTAINER sh -c 'exec mariadb-dump -uroot -p\"\$MYSQL_ROOT_PASSWORD\" --single-transaction --routines --triggers $DB_NAME'" \
+                | gzip > "$K/db.sql.gz.neu" && [ "$(zcat "$K/db.sql.gz.neu" | tail -1 | grep -c 'Dump completed')" = 1 ] \
+                && mv -f "$K/db.sql.gz.neu" "$K/db.sql.gz" || fehler "mariadb-dump $d" ;;
+  esac
+  hssh "cat '$VERZEICHNIS/docker-compose.yml'" > "$K/compose-haupt.yml" || fehler "compose $d"
+  # Images exakt wie auf dem Hauptserver (Digest), Traefik nur im Notbetrieb an
+  BILDER=$(for c in $(hssh "cd '$VERZEICHNIS' && docker compose ps -a --format '{{.Name}}'"); do
+             echo "$(hssh "docker inspect -f '{{.Config.Image}}' $c")=$(digest "$c")"; done)
+  python3 -I "$HBIN/heimdall-compose.py" "$K/compose-haupt.yml" "$VERZEICHNIS/docker-compose.yml" $BILDER || fehler "compose $d umbauen"
+  (cd "$VERZEICHNIS" && docker compose pull -q >/dev/null 2>&1)
+  chmod 600 "$VERZEICHNIS/docker-compose.yml" "$K"/*
+done
+
+# ── 3. Zertifikate ──────────────────────────────────────────────────────────
+if [ -n "$ZERT_DOMAINS" ]; then
+  hssh "cat '$HAUPT_ACME'" | python3 -I "$HBIN/heimdall-zertifikate.py" >> "$DATEN/spiegel.log" 2>&1 || fehler "Zertifikate"
+fi
+
+date +%s > "$DATEN/letzte-kopie"
+log "ok ($(echo $DBS | wc -w) SQLite, Dienste: ${DIENSTE:-keine})"
+
+# ── 4. Kopie vollständig? (zählt Dateien, < 1 s) ────────────────────────────
+zaehl="cd '$WEBROOT' 2>/dev/null && find . \( -name node_modules -o -name .git \) -prune -o -type f ! -name '*.bak*' ! -name '*-wal' ! -name '*-shm' ! -path './index.html*' -print | wc -l"
+for d in $DIENSTE; do dienst_laden "$d"; for o in $ORDNER; do zaehl="$zaehl; find '$VERZEICHNIS/$o' -type f | wc -l"; done; done
+a=$(hssh "$zaehl" | tr '\n' ' '); b=$(bash -c "$zaehl" | tr '\n' ' ')
+alt=$(python3 -c "import json;print(json.load(open('$DATEN/kopie-check.json')).get('abweichung',0))" 2>/dev/null || echo 0)
+if [ "$a" = "$b" ]; then n=0; ok=1; else n=$((alt+1)); [ $n -ge $KOPIE_FEHLT_MAIL_NACH ] && ok=0 || ok=1; fi
+printf '{"zeit": %s, "ok": %s, "abweichung": %s, "haupt": "%s", "ersatz": "%s"}\n' "$(date +%s)" $ok $n "$a" "$b" > "$DATEN/kopie-check.json"
+[ $n = "$KOPIE_FEHLT_MAIL_NACH" ] && mail "Kopie unvollständig" "Bei $n Kopien hintereinander stimmt die Anzahl der Dateien nicht.
+
+$NAME_HAUPT: $a
+$NAME_ERSATZ: $b
+
+Im Notfall würde auf $NAME_ERSATZ etwas fehlen." warnung
+exit 0

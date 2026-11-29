@@ -1,0 +1,45 @@
+#!/usr/bin/env python3
+# heimdall-dns <IP> [host …] – setzt per DynDNS (Protokoll dyndns2) alle Adressen auf <IP>.
+# Zugangsdaten: DYNDNS_DATEI aus heimdall.conf (Standard /etc/heimdall/dyndns.json), Aufbau siehe dyndns.json.beispiel.
+# Heimdall ist danach die EINZIGE Stelle, die diese Adressen setzt (ddclient & Co. auf dem Hauptserver abschalten!).
+# Exit 0 nur, wenn jede Antwort good/nochg ist. Ergebnis landet in <DATEN>/dyndns-status.json (für Anzeige/Grafana).
+import base64, json, os, socket, sys, time, urllib.parse, urllib.request
+
+def conf(name, standard):
+    try:
+        for z in open(os.environ.get('HEIMDALL_CONF', '/etc/heimdall/heimdall.conf')):
+            z = z.split('#')[0].strip()
+            if z.startswith(name + '='):
+                return z.split('=', 1)[1].strip().strip('"\'')
+    except OSError:
+        pass
+    return standard
+
+# Nur IPv4 zum Anbieter: Manche Anbieter (z. B. Strato) antworten über IPv6 mit „nohost“
+_gai = socket.getaddrinfo
+socket.getaddrinfo = lambda host, *a, **k: [r for r in _gai(host, *a, **k) if r[0] == socket.AF_INET] or _gai(host, *a, **k)
+
+ip, nur = sys.argv[1], set(sys.argv[2:])
+ok = True
+for b in json.load(open(conf('DYNDNS_DATEI', '/etc/heimdall/dyndns.json'))):
+    hosts = [h for h in b['hosts'] if not nur or h in nur]
+    if not hosts:
+        continue
+    url = 'https://' + b['server'].removeprefix('https://') + '?' + urllib.parse.urlencode({'hostname': ','.join(hosts), 'myip': ip})
+    req = urllib.request.Request(url, headers={'User-Agent': 'heimdall-dns/1.0',
+          'Authorization': 'Basic ' + base64.b64encode(f"{b['login']}:{b['password']}".encode()).decode()})
+    try:
+        antwort = urllib.request.urlopen(req, timeout=30).read().decode().strip()
+    except Exception as e:
+        antwort = f'FEHLER {type(e).__name__}'
+    zeilen = antwort.splitlines()
+    for h, z in zip(hosts, zeilen + [''] * (len(hosts) - len(zeilen))):
+        gut = z.split()[:1] in (['good'], ['nochg'])
+        ok &= gut
+        print(f"{h} → {ip}: {z or antwort}")
+try:
+    d = conf('DATEN', '/var/lib/heimdall'); os.makedirs(d, exist_ok=True)
+    json.dump({'zeit': int(time.time()), 'ok': bool(ok), 'ip': ip}, open(os.path.join(d, 'dyndns-status.json'), 'w'))
+except OSError:
+    pass
+sys.exit(0 if ok else 1)

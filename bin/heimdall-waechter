@@ -1,0 +1,125 @@
+#!/bin/bash
+# heimdall-waechter – läuft jede Minute (heimdall-waechter.timer) auf dem Ersatzserver.
+# Normalbetrieb:
+#   - Heim-IP des Hauptservers (aus WireGuard) geändert → DNS nachziehen, Mail
+#   - Hauptserver AUSFALL_MINUTEN am Stück weg (Wartungsfenster: AUSFALL_MINUTEN_WARTUNG)
+#       → AUTO_UMSCHALTUNG=1: Notbetrieb an · sonst: einmal Mail
+# Notbetrieb „auto“: Hauptserver RUECKKEHR_MINUTEN stabil erreichbar → automatisch zurück
+# Notbetrieb „geplant“ (Plan B): kein automatisches Zurück, 1× täglich Hinweis
+# Notbetrieb allgemein: 1× täglich Zertifikats-Kopien, die bald ablaufen, entfernen (Traefik holt dann selbst neue)
+# Optional: Messwerte für Grafana (TEXTFILE_DIR)
+set -u
+LOGNAME_TEIL=waechter
+. "$(dirname "$(readlink -f "$0")")/heimdall-lib.sh"
+exec 9>"$DATEN/.waechter.lock"; flock -n 9 || exit 0
+[ -e "$DATEN/.notbetrieb.lock" ] && ! flock -n "$DATEN/.notbetrieb.lock" true && exit 0   # Umschaltung läuft gerade
+
+zaehler() { local f="$DATEN/$1" n; n=$(( $(cat "$f" 2>/dev/null || echo 0) + 1 )); echo $n > "$f"; echo $n; }
+heute_schon() { [ "$(cat "$DATEN/.$1" 2>/dev/null)" = "$(date +%F)" ] && return 0; date +%F > "$DATEN/.$1"; return 1; }
+
+# Der Hauptserver lebt, wenn SSH über WireGuard ODER HTTPS über die Heim-IP antwortet
+hssh true 2>/dev/null && WG_OK=1 || WG_OK=0
+IP_ALT=$(cat "$DATEN/haupt-ip" 2>/dev/null)
+[ -n "$IP_ALT" ] && [ "$(curl -s -m 8 -o /dev/null -w '%{http_code}' --resolve "$HAUPT_DOMAIN:443:$IP_ALT" "https://$HAUPT_DOMAIN/")" != 000 ] && HTTPS_OK=1 || HTTPS_OK=0
+lebt() { [ $WG_OK = 1 ] || [ $HTTPS_OK = 1 ]; }
+# Containerliste des Hauptservers merken (für die Anzeige im Notbetrieb)
+[ $WG_OK = 1 ] && hssh "docker ps -a --filter label=com.docker.compose.project --format '{{.Names}}'" > "$DATEN/haupt-container.neu" 2>/dev/null \
+  && [ -s "$DATEN/haupt-container.neu" ] && mv -f "$DATEN/haupt-container.neu" "$DATEN/haupt-container"
+
+metriken() {
+  [ -n "$TEXTFILE_DIR" ] && [ -d "$TEXTFILE_DIR" ] || return 0
+  local f="$TEXTFILE_DIR/heimdall.prom" nb=0 dns02=0 dns
+  [ -e "$DATEN/NOTBETRIEB" ] && nb=1
+  dns=$(dig +short +time=3 +tries=1 "$HAUPT_DOMAIN" ${DNS_PRUEF_SERVER:+@$DNS_PRUEF_SERVER} | tail -1); [ "$dns" = "$ERSATZ_IP" ] && dns02=1
+  { echo "heimdall_notbetrieb_aktiv $nb"; echo "heimdall_auto_umschaltung $AUTO_UMSCHALTUNG"
+    echo "heimdall_haupt_wireguard_ok $WG_OK"; echo "heimdall_haupt_https_ok $HTTPS_OK"
+    echo "heimdall_haupt_fehl_minuten $(cat "$DATEN/fehl-zaehler" 2>/dev/null || echo 0)"
+    echo "heimdall_dns_zeigt_auf_ersatz $dns02"
+    echo "heimdall_letzte_kopie_sekunden $(cat "$DATEN/letzte-kopie" 2>/dev/null || echo 0)"
+    echo "heimdall_waechter_letzter_lauf_sekunden $(date +%s)"
+    python3 -I - "$DATEN" <<'PY'
+import json, sys, os
+D = sys.argv[1]
+try: print(f"heimdall_kopie_vollstaendig {1 if json.load(open(D + '/kopie-check.json')).get('ok') else 0}")
+except Exception: pass
+try:
+    d = json.load(open(D + '/dyndns-status.json')); print(f"heimdall_dyndns_ok {1 if d.get('ok') else 0}")
+except Exception: pass
+st = en = 0
+try:
+    for z in open(D + '/umschaltungen.log'):
+        t = z.split()
+        if len(t) > 1 and t[1] == 'start': st, en = int(t[0]), 0
+        elif len(t) > 1 and t[1] == 'ende': en = int(t[0])
+except FileNotFoundError: pass
+import time
+print(f"heimdall_letzte_umschaltung_sekunden {st}")
+print(f"heimdall_letzte_umschaltung_dauer_minuten {((en or int(time.time())) - st) / 60 if st else 0:.1f}")
+try:
+    for n in open(D + '/haupt-container').read().split(): print(f'heimdall_haupt_container{{name="{n}"}} 1')
+except Exception: pass
+PY
+  } > "$f.neu" && mv -f "$f.neu" "$f"
+}
+trap metriken EXIT
+
+if [ ! -e "$DATEN/NOTBETRIEB" ]; then
+  # ── Normalbetrieb: Heim-IP beobachten
+  ep=$(haupt_ip)
+  if [ -n "$ep" ] && [ "$(haupt_handshake_alter)" -lt 300 ]; then
+    if [ -n "$IP_ALT" ] && [ "$ep" != "$IP_ALT" ]; then
+      log "Heim-IP geändert: $IP_ALT → $ep"
+      erg=$("$HBIN/heimdall-dns" "$ep" 2>&1); rc=$?; log "$erg"
+      [ $rc = 0 ] && mail "Heim-IP geändert – DNS angepasst" "$NAME_HAUPT hat eine neue Heim-IP: $ep (vorher $IP_ALT).
+Heimdall hat die Adressen umgestellt:
+$erg" info \
+                  || mail "Heim-IP geändert – DNS bitte prüfen" "$NAME_HAUPT hat eine neue Heim-IP: $ep (vorher $IP_ALT).
+Nicht alle Adressen ließen sich umstellen – bitte beim DNS-Anbieter von Hand auf $ep setzen:
+$erg" warnung
+    fi
+    echo "$ep" > "$DATEN/haupt-ip"
+  fi
+  if lebt; then
+    [ -s "$DATEN/fehl-zaehler" ] && log "$NAME_HAUPT wieder erreichbar (nach $(cat "$DATEN/fehl-zaehler") Min)"
+    rm -f "$DATEN/fehl-zaehler" "$DATEN/.ausfall-gemeldet"
+  else
+    n=$(zaehler fehl-zaehler); log "$NAME_HAUPT nicht erreichbar ($n. Minute)"
+    GRENZE=$AUSFALL_MINUTEN; im_wartungsfenster && GRENZE=$AUSFALL_MINUTEN_WARTUNG
+    if [ $n -ge $GRENZE ]; then
+      if [ "$AUTO_UMSCHALTUNG" = 1 ]; then
+        log "→ Notbetrieb an"; "$HBIN/heimdall-notbetrieb" an >> "$DATEN/waechter.log" 2>&1; rm -f "$DATEN/fehl-zaehler"
+      elif [ ! -e "$DATEN/.ausfall-gemeldet" ]; then
+        touch "$DATEN/.ausfall-gemeldet"
+        mail "$NAME_HAUPT seit $n Minuten nicht erreichbar" "$NAME_HAUPT antwortet weder über WireGuard noch über die Heim-IP.
+Die automatische Umschaltung ist AUS (AUTO_UMSCHALTUNG=0) – $NAME_ERSATZ übernimmt nicht von selbst.
+Per Hand: heimdall-notbetrieb an" warnung
+      fi
+    fi
+  fi
+else
+  # ── Notbetrieb
+  ART=$(cat "$DATEN/NOTBETRIEB")
+  if lebt && [ $WG_OK = 1 ]; then
+    if [ "$ART" = auto ] && [ ! -e "$DATEN/RUECKKEHR-FEHLER" ]; then
+      n=$(zaehler ok-zaehler); [ $((n % 10)) = 1 ] && log "$NAME_HAUPT wieder erreichbar ($n/$RUECKKEHR_MINUTEN Min)"
+      [ $n -ge $RUECKKEHR_MINUTEN ] && { log "→ Rückkehr"; "$HBIN/heimdall-notbetrieb" aus >> "$DATEN/waechter.log" 2>&1; }
+    elif ! heute_schon hinweis-zurueck; then
+      mail "$NAME_HAUPT ist wieder erreichbar" "$NAME_ERSATZ ist im Notbetrieb ($ART). $NAME_HAUPT antwortet wieder.
+Zurückschalten geschieht nicht automatisch: heimdall-notbetrieb aus" info
+    fi
+  else
+    rm -f "$DATEN/ok-zaehler"
+  fi
+  # Zertifikate 1× täglich: bald ablaufende Kopien rausnehmen → Traefik holt selbst neue (DNS zeigt ja hierher)
+  if ! heute_schon zert-pruefung; then
+    Y="$TRAEFIK_DYNAMIC/heimdall-zertifikate.yml"; O="$(dirname "$TRAEFIK_ACME")/von-haupt"; raus=""
+    for c in "$O"/*.crt; do [ -e "$c" ] || continue
+      openssl x509 -in "$c" -noout -checkend $((ZERTIFIKAT_TAGE*86400)) >/dev/null || raus="$raus $(basename "$c" .crt)"; done
+    if [ -n "$raus" ] && [ -e "$Y" ]; then
+      for d in $raus; do sed -i "\#/von-haupt/$d\.crt#,+1d" "$Y"; done
+      log "Zertifikats-Kopien entfernt:$raus"
+      mail "Notbetrieb: neue Zertifikate werden geholt" "Diese Kopien laufen bald ab und wurden entfernt:$raus
+Traefik holt sich dafür jetzt selbst neue (die Adressen zeigen auf $NAME_ERSATZ)." info
+    fi
+  fi
+fi

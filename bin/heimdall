@@ -1,0 +1,37 @@
+#!/bin/bash
+# heimdall – alles auf einen Blick
+#   heimdall                 Status (Teile, Notbetrieb, Kopie, DynDNS)
+#   heimdall log <teil>      letzte Meldungen: waechter | spiegel | notbetrieb
+#   heimdall einstellungen   Einstellungen anzeigen (ohne Passwörter)
+#   heimdall plan-b          geplant umschalten (letzte Kopie, Ersatz übernimmt, Hauptserver bleibt an)
+#   heimdall zurueck         zurückschalten
+. "$(dirname "$(readlink -f "$0")")/heimdall-lib.sh"
+G=$'\033[32m'; R=$'\033[31m'; N=$'\033[0m'
+case "${1:-status}" in
+status)
+  echo; echo "  🛡️  Heimdall auf $NAME_ERSATZ  –  $(date '+%d.%m.%Y %H:%M')"; echo
+  for t in "Wächter:heimdall-waechter:jede Minute" "Spiegel:heimdall-spiegel:alle 15 Min"; do
+    IFS=: read -r titel unit takt <<< "$t"
+    res=$(systemctl show "$unit.service" -p Result --value 2>/dev/null); akt=$(systemctl is-active "$unit.timer" 2>/dev/null)
+    [ "$res" = success ] && [ "$akt" = active ] && z="$G● $titel$N" || z="$R✗ $titel (Ergebnis: ${res:-?}, Timer: ${akt:-?})$N"
+    printf '  %-28s %s\n' "$z" "$takt"
+  done; echo
+  "$HBIN/heimdall-notbetrieb" status | sed 's/^/  /'
+  python3 -I - "$DATEN" <<'PY'
+import json, sys, datetime
+D = sys.argv[1]
+try:
+    k = json.load(open(D + '/kopie-check.json')); print('  Kopie vollständig:', '\033[32m✓\033[0m' if k.get('ok') else '\033[31m⚠\033[0m')
+except Exception: pass
+try:
+    d = json.load(open(D + '/dyndns-status.json'))
+    print('  DynDNS zuletzt:', ('\033[32mok\033[0m' if d.get('ok') else '\033[31mFehler\033[0m'), f"({datetime.datetime.fromtimestamp(d['zeit']):%d.%m. %H:%M}, IP {d.get('ip')})")
+except Exception: pass
+PY
+  echo ;;
+log) f="$DATEN/${2:-waechter}.log"; [ -r "$f" ] && tail -n 30 "$f" || echo "(noch kein Log: $f)" ;;
+einstellungen) grep -v -i -E "pass|token|secret" "$HEIMDALL_CONF" ;;
+plan-b) exec "$HBIN/heimdall-notbetrieb" an --geplant ;;
+zurueck) exec "$HBIN/heimdall-notbetrieb" aus ;;
+*) sed -n 2,7p "$0" | sed 's/^# //' ;;
+esac

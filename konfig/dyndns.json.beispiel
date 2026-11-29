@@ -1,0 +1,8 @@
+[
+  {
+    "login": "<example.org>",
+    "password": "<DynDNS-Passwort>",
+    "server": "<dyndns.anbieter.de/nic/update>",
+    "hosts": ["<example.org>"]
+  }
+]

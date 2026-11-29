@@ -1,1 +1,85 @@
-# Heimdall
+# 🛡️ Heimdall
+
+**Ausfallsicherung für den Server zu Hause** – ein kleiner, gemieteter Ersatzserver bewacht deinen Heimserver.
+Fällt der Heimserver aus (Strom, Internet, Defekt), übernimmt der Ersatzserver automatisch die wichtigsten Webseiten
+und Dienste. Ist der Heimserver wieder da, wird alles zurückkopiert und zurückgeschaltet.
+
+> In der nordischen Sage bewacht Heimdall die Brücke zwischen den Welten – hier die zwischen Heimserver und Ersatzserver.
+
+```
+   Heimserver (Hauptserver)  ◀── WireGuard ──▶  Ersatzserver (feste IP, Heimdall läuft hier)
+          ▲                                              │
+          └──────── DNS zeigt normal hierher ────────────┘  im Notfall: DNS → Ersatzserver
+```
+
+## Was Heimdall macht
+
+| Teil | Takt | Aufgabe |
+|---|---|---|
+| **Wächter** | jede Minute | Ist der Heimserver erreichbar (über WireGuard **und** von außen)? Nach X Minuten Ausfall → Notbetrieb. Heim-IP geändert → DNS nachziehen. |
+| **Spiegel** | alle 15 Min | Kopiert Webseiten (inkl. SQLite sauber per `.backup`), Docker-Dienste (Daten + Datenbank-Dump + `docker-compose.yml` mit gleichen Image-Versionen) und HTTPS-Zertifikate. Prüft, ob die Kopie vollständig ist. |
+| **Notbetrieb** | auf Befehl / automatisch | Dienste starten, Traefik-Router an, DNS umstellen, Offline-Seite für alles, was nicht gespiegelt wird. **Rückkehr:** Änderungen zurückkopieren, DNS zurück. |
+| **Mails** | bei Ereignissen | Schöne HTML-Mails (Farbe + Icons) mit Textfassung – nur, wenn etwas passiert. |
+| **Grafana** | optional | Messwerte über den node_exporter-textfile-collector. |
+
+**„Plan B“** (geplant umschalten, z. B. vor einem Umzug): `heimdall plan-b` – erst wird auf dem Heimserver alles angehalten und ein letztes Mal kopiert, dann übernimmt der Ersatzserver. Kein Datenverlust.
+
+## Voraussetzungen
+
+- **Zwei Linux-Server** (getestet mit Debian/Ubuntu/Linux Mint), Heimdall läuft auf dem **Ersatzserver** als root
+- **WireGuard** zwischen beiden; der Ersatzserver kann sich per SSH-Schlüssel als root am Heimserver anmelden
+- **Docker + Docker Compose**, **Traefik** als Reverse-Proxy (file-provider + Let's-Encrypt), **Apache + PHP-FPM** für Webseiten
+- **DynDNS** mit dyndns2-Protokoll (z. B. Strato, DuckDNS, dynv6, No-IP) für die Hauptadresse
+- Pakete: `rsync sqlite3 dnsutils curl openssl msmtp python3 python3-yaml wireguard-tools`
+
+## Installation (auf dem Ersatzserver)
+
+```bash
+git clone https://github.com/Lifelab89/Heimdall.git /opt/heimdall
+mkdir -p /etc/heimdall/dienste.d
+cp /opt/heimdall/konfig/heimdall.conf.beispiel /etc/heimdall/heimdall.conf
+cp /opt/heimdall/konfig/dyndns.json.beispiel   /etc/heimdall/dyndns.json
+chmod 600 /etc/heimdall/heimdall.conf /etc/heimdall/dyndns.json
+nano /etc/heimdall/heimdall.conf      # alle <…> anpassen
+nano /etc/heimdall/dyndns.json
+# optional: Docker-Dienste – je Dienst eine Datei, Vorlage: konfig/dienste.d/paperless.conf.beispiel
+ln -s /opt/heimdall/bin/heimdall /usr/local/bin/heimdall
+cp /opt/heimdall/systemd/* /etc/systemd/system/ && systemctl daemon-reload
+# Apache: apache/heimdall-spiegel.conf anpassen und aktivieren, Offline-Seite nach /var/www/heimdall-offline/
+```
+
+**Wichtig – Reihenfolge:**
+1. Erst nur den **Spiegel** starten: `systemctl enable --now heimdall-spiegel.timer` und `heimdall` aufrufen, bis „Kopie vollständig ✓“ steht.
+2. Dann den **Wächter**: `systemctl enable --now heimdall-waechter.timer` (mit `AUTO_UMSCHALTUNG=0` – zunächst nur Mails).
+3. Einen **Probelauf** machen: `heimdall plan-b` → alles prüfen → `heimdall zurueck`.
+4. Erst danach `AUTO_UMSCHALTUNG=1` setzen.
+5. DynDNS-Programme auf dem Heimserver (z. B. ddclient) **abschalten** – ab jetzt setzt nur Heimdall die Adresse.
+
+**Tipp:** Unterdomains als **CNAME** auf die Hauptadresse anlegen – dann muss bei einer Umschaltung nur **eine** Adresse geändert werden.
+
+## Befehle
+
+```
+heimdall                 Status auf einen Blick
+heimdall log waechter    letzte Meldungen (waechter | spiegel | notbetrieb)
+heimdall einstellungen   Einstellungen anzeigen (ohne Passwörter)
+heimdall plan-b          geplant umschalten (Hauptserver bleibt an; zum Ausschalten: heimdall-notbetrieb an --geplant --ausschalten)
+heimdall zurueck         zurückschalten
+```
+
+## Grenzen – bitte lesen
+
+- Heimdall ist aus einem privaten Heim-Setup entstanden und auf **dieses Muster** zugeschnitten (Traefik + Apache + Docker Compose).
+  Für andere Setups musst du die Skripte anpassen.
+- Während des Notbetriebs gemachte **Löschungen** in Webseiten-Ordnern werden beim Zurückkopieren nicht übertragen (nur neue/geänderte Dateien).
+- Container-/Netz-Namen, die auf beiden Servern gleich heißen, können sich auf dem Ersatzserver in die Quere kommen – dann die
+  `docker-compose.yml` auf dem Ersatzserver anpassen (siehe `bin/heimdall-compose.py`).
+- **Keine Garantie** – teste mit einem Probelauf, bevor du dich darauf verlässt, und behalte deine normalen Backups!
+
+## Lizenz
+
+**PolyForm Noncommercial 1.0.0** (siehe [LICENSE.md](LICENSE.md)):
+✅ **kostenlos für private Nutzung**, Vereine, Schulen und andere nicht-kommerzielle Zwecke.
+💼 **Kommerzielle Nutzung** nur mit Erlaubnis – frag einfach über ein GitHub-Issue nach einer Lizenz.
+
+Required Notice: Copyright (c) 2026 Lifelab89 (https://github.com/Lifelab89/Heimdall)
