@@ -21,10 +21,10 @@ Genau das ist die Aufgabe dieses Projekts:
 
 | Heimdall in der Sage | Heimdall hier |
 |---|---|
-| bewacht die Brücke zwischen zwei Welten | bewacht die Verbindung zwischen **Heimserver** und **Ersatzserver** |
+| bewacht die Brücke zwischen den Welten | bewacht die Verbindung zwischen deinen **Servern** (heute: ein Heimserver und ein Ersatzserver) |
 | schläft nie, sieht und hört alles | prüft **jede Minute** – über den VPN-Tunnel **und** von außen über das Internet |
 | bläst bei Gefahr das Gjallarhorn | schickt eine **Mail**, sobald etwas nicht stimmt |
-| hält die Brücke offen | sorgt dafür, dass deine Seiten **erreichbar bleiben** – notfalls über den Ersatzserver |
+| hält die Brücke offen | sorgt dafür, dass die **Seiten erreichbar bleiben** – egal, welcher Server gerade ausfällt |
 
 ## Was Heimdall macht
 
