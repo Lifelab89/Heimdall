@@ -75,6 +75,16 @@ cp /opt/heimdall/systemd/* /etc/systemd/system/ && systemctl daemon-reload
 
 **Tipp:** Unterdomains als **CNAME** auf die Hauptadresse anlegen – dann muss bei einer Umschaltung nur **eine** Adresse geändert werden.
 
+## Grafana (optional)
+
+![Heimdall in Grafana](docs/heimdall-grafana.png)
+
+1. In `heimdall.conf` `TEXTFILE_DIR` auf den Ordner des node_exporter-textfile-collectors setzen – der Wächter schreibt dort jede Minute `heimdall.prom`.
+2. In Grafana **Dashboards → New → Import** → Datei `grafana/heimdall-dashboard.json` hochladen → deine Prometheus-Datenquelle auswählen.
+
+Vier Kacheln mit je mehreren Werten: **Server** (wo läuft alles, Hauptserver über WireGuard / Internet erreichbar?), **Überwachung**
+(Wächter läuft, Ausfall seit, Automatik an), **Bereitschaft** (letzte Kopie, vollständig, DynDNS ok) und **Verlauf** (grau, nur Info).
+
 ## Befehle
 
 ```

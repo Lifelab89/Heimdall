@@ -79,6 +79,16 @@ cp /opt/heimdall/systemd/* /etc/systemd/system/ && systemctl daemon-reload
 
 **Tip:** Create subdomains as **CNAME** of the main domain – then only **one** record has to change during a switchover.
 
+## Grafana (optional)
+
+![Heimdall in Grafana](docs/heimdall-grafana.png)
+
+1. Set `TEXTFILE_DIR` in `heimdall.conf` to your node_exporter textfile-collector directory – the watcher writes `heimdall.prom` there every minute.
+2. In Grafana: **Dashboards → New → Import** → upload `grafana/heimdall-dashboard.json` → pick your Prometheus data source.
+
+Four tiles with several values each: **Server** (where is everything running, is the home server reachable via WireGuard / internet?),
+**Überwachung** (watcher running, outage duration, automation on), **Bereitschaft** (last copy, complete, DynDNS ok) and **Verlauf** (grey, info only).
+
 ## Commands
 
 ```
