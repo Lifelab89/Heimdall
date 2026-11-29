@@ -26,7 +26,7 @@ Als kommerziell gilt zum Beispiel:
 | **Dienstleister** | IT-Firma, die Heimdall bei **Kunden** einrichtet | **19 € je Kunde / Jahr** |
 | **Einmalig** | ohne Abo, für die aktuelle Version (ohne Anspruch auf Updates) | **129 € einmalig** |
 
-Gemäß § 19 UStG wird keine Umsatzsteuer berechnet. Sonderfälle? Einfach fragen.
+Alle Preise sind Endpreise. Sonderfälle oder mehr Server? Einfach fragen.
 
 ## 📩 So bekommst du eine Lizenz
 
