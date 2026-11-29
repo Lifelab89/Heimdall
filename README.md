@@ -94,6 +94,6 @@ heimdall zurueck         zurückschalten
 
 **PolyForm Noncommercial 1.0.0** (siehe [LICENSE.md](LICENSE.md)):
 ✅ **kostenlos für private Nutzung**, Vereine, Schulen und andere nicht-kommerzielle Zwecke.
-💼 **Kommerzielle Nutzung** nur mit Erlaubnis – frag einfach über ein GitHub-Issue nach einer Lizenz.
+💼 **Kommerzielle Nutzung** nur mit Lizenz – was als kommerziell gilt und wie du eine Lizenz bekommst: **[KOMMERZIELL.md](KOMMERZIELL.md)**.
 
 Required Notice: Copyright (c) 2026 Jason (https://github.com/Lifelab89/Heimdall)
