@@ -1,5 +1,7 @@
 # 🛡️ Heimdall
 
+🇩🇪 Deutsch · 🇬🇧 [English](README.en.md)
+
 **Ausfallsicherung für den Server zu Hause** – ein kleiner, gemieteter Ersatzserver bewacht deinen Heimserver.
 Fällt der Heimserver aus (Strom, Internet, Defekt), übernimmt der Ersatzserver automatisch die wichtigsten Webseiten
 und Dienste. Ist der Heimserver wieder da, wird alles zurückkopiert und zurückgeschaltet.
@@ -9,6 +11,8 @@ und Dienste. Ist der Heimserver wieder da, wird alles zurückkopiert und zurück
           ▲                                              │
           └──────── DNS zeigt normal hierher ────────────┘  im Notfall: DNS → Ersatzserver
 ```
+
+![Heimdall: Mails und Status](docs/heimdall-vorschau.png)
 
 ## Warum „Heimdall“?
 
