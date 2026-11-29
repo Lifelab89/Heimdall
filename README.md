@@ -82,4 +82,4 @@ heimdall zurueck         zurückschalten
 ✅ **kostenlos für private Nutzung**, Vereine, Schulen und andere nicht-kommerzielle Zwecke.
 💼 **Kommerzielle Nutzung** nur mit Erlaubnis – frag einfach über ein GitHub-Issue nach einer Lizenz.
 
-Required Notice: Copyright (c) 2026 Lifelab89 (https://github.com/Lifelab89/Heimdall)
+Required Notice: Copyright (c) 2026 Jason (Lifelab89) (https://github.com/Lifelab89/Heimdall)
