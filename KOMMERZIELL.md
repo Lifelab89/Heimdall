@@ -19,8 +19,9 @@ Als kommerziell gilt zum Beispiel:
 
 ## 📩 So bekommst du eine Lizenz
 
-Eröffne ein **[GitHub-Issue](https://github.com/Lifelab89/Heimdall/issues/new?title=Kommerzielle%20Lizenz)** mit dem Titel
-**„Kommerzielle Lizenz“** und beschreibe kurz:
+Schreib eine Mail an **[jason@illg.me](mailto:jason@illg.me?subject=Heimdall%20%E2%80%93%20Kommerzielle%20Lizenz)**
+(Betreff: „Heimdall – Kommerzielle Lizenz“) oder eröffne ein
+**[GitHub-Issue](https://github.com/Lifelab89/Heimdall/issues/new?title=Kommerzielle%20Lizenz)** und beschreibe kurz:
 
 - wer du bist (Firma),
 - wofür Heimdall eingesetzt werden soll,
@@ -29,6 +30,6 @@ Eröffne ein **[GitHub-Issue](https://github.com/Lifelab89/Heimdall/issues/new?t
 Ich melde mich dann bei dir. Für kleine Firmen finden wir bestimmt eine faire Lösung. 🙂
 
 ---
-*Unsicher, ob deine Nutzung kommerziell ist? Frag einfach im Issue nach – lieber einmal zu viel gefragt.*
+*Unsicher, ob deine Nutzung kommerziell ist? Frag einfach per Mail oder im Issue nach – lieber einmal zu viel gefragt.*
 
 Required Notice: Copyright (c) 2026 Jason (https://github.com/Lifelab89/Heimdall)
