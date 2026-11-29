@@ -17,6 +17,17 @@ Als kommerziell gilt zum Beispiel:
 - Einsatz **für Kunden** – etwa als IT-Dienstleister, Hoster oder Admin gegen Bezahlung
 - Heimdall (oder Teile davon) in einem **Produkt oder Dienst**, mit dem Geld verdient wird
 
+## 💶 Preise
+
+| Lizenz | für wen | Preis |
+|---|---|---|
+| **Klein** | kleine Firma, 1 Hauptserver + 1 Ersatzserver | **49 € / Jahr** |
+| **Firma** | mehrere Server-Paare in einer Firma | **149 € / Jahr** |
+| **Dienstleister** | IT-Firma, die Heimdall bei **Kunden** einrichtet | **19 € je Kunde / Jahr** |
+| **Einmalig** | ohne Abo, für die aktuelle Version (ohne Anspruch auf Updates) | **129 € einmalig** |
+
+Gemäß § 19 UStG wird keine Umsatzsteuer berechnet. Sonderfälle? Einfach fragen.
+
 ## 📩 So bekommst du eine Lizenz
 
 Schreib eine Mail an **[jason@illg.me](mailto:jason@illg.me?subject=Heimdall%20%E2%80%93%20Kommerzielle%20Lizenz)**
