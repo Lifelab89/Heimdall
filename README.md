@@ -75,6 +75,8 @@ cp /opt/heimdall/systemd/* /etc/systemd/system/ && systemctl daemon-reload
 
 **Tipp:** Unterdomains als **CNAME** auf die Hauptadresse anlegen – dann muss bei einer Umschaltung nur **eine** Adresse geändert werden.
 
+**Tipp:** Hält dein nächtliches Backup auf dem Hauptserver die Container kurz an, meldet der Spiegel sonst jede Nacht einen Fehler. Mit `DIENSTE_PAUSE_WENN` (z. B. `"systemctl is-active -q borg-backup.service"`) lässt Heimdall die Docker-Dienste in dieser Zeit einfach aus.
+
 ## Grafana (optional)
 
 ![Heimdall in Grafana](docs/heimdall-grafana.png)

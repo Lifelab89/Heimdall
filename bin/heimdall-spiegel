@@ -47,7 +47,12 @@ fi
 
 # ── 2. Docker-Dienste ───────────────────────────────────────────────────────
 digest() { hssh "docker image inspect -f '{{index .RepoDigests 0}}' \$(docker inspect -f '{{.Image}}' $1)" 2>/dev/null; }
-for d in $DIENSTE; do
+# Hält auf dem Hauptserver gerade z. B. ein Backup die Container an, diesmal auslassen (die Daten ändern sich dann eh nicht)
+SPIEGEL_DIENSTE="$DIENSTE"
+if [ -n "$DIENSTE" ] && [ -n "$DIENSTE_PAUSE_WENN" ] && hssh "$DIENSTE_PAUSE_WENN" 2>/dev/null; then
+  log "Docker-Dienste übersprungen – DIENSTE_PAUSE_WENN trifft zu (z. B. Backup/Update auf $NAME_HAUPT)"; SPIEGEL_DIENSTE=""
+fi
+for d in $SPIEGEL_DIENSTE; do
   dienst_laden "$d" || fehler "Einstellungen für Dienst $d"
   K="$DATEN/dienste/$d"; mkdir -p "$K" "$VERZEICHNIS"
   for o in $ORDNER; do mkdir -p "$VERZEICHNIS/$o"; "${RS[@]}" "$HAUPT_SSH:$VERZEICHNIS/$o/" "$VERZEICHNIS/$o/" || fehler "rsync $d/$o"; done

@@ -6,7 +6,7 @@ HEIMDALL_CONF=${HEIMDALL_CONF:-/etc/heimdall/heimdall.conf}
 # Standardwerte (werden von der Einstellungsdatei überschrieben)
 NAME_HAUPT="Hauptserver"; NAME_ERSATZ="Ersatzserver"; MAIL_AN=""; MAIL_ABSENDER="Heimdall <heimdall@localhost>"
 LINK_GRAFANA=""; LINK_STATUS=""; HAUPT_SSH=""; HAUPT_WG_PEER=""; HAUPT_WG_DEV="wg0"; HAUPT_DOMAIN=""; ERSATZ_IP=""
-DYNDNS_DATEI="/etc/heimdall/dyndns.json"; DNS_PRUEF_SERVER=""; WEBROOT="/var/www/html"; DIENSTE=""; HINWEIS_HOSTS=""
+DYNDNS_DATEI="/etc/heimdall/dyndns.json"; DNS_PRUEF_SERVER=""; WEBROOT="/var/www/html"; DIENSTE=""; DIENSTE_PAUSE_WENN=""; HINWEIS_HOSTS=""
 TRAEFIK_DYNAMIC="/root/docker/traefik/dynamic"; TRAEFIK_ACME="/root/docker/traefik/letsencrypt/acme.json"
 TRAEFIK_ACME_IM_CONTAINER="/letsencrypt"; HAUPT_ACME="/root/docker/traefik/letsencrypt/acme.json"
 APACHE_SERVICE="apache2-service"; ZERT_DOMAINS=""
