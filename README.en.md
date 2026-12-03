@@ -79,7 +79,7 @@ cp /opt/heimdall/systemd/* /etc/systemd/system/ && systemctl daemon-reload
 
 **Tip:** Create subdomains as **CNAME** of the main domain – then only **one** record has to change during a switchover.
 
-**Tip:** If your nightly backup on the home server stops the containers for a while, the mirror would report an error every night. Set `DIENSTE_PAUSE_WENN` (e.g. `"systemctl is-active -q borg-backup.service"`) and Heimdall simply skips the Docker services during that time.
+**Tip:** If your nightly backup on the home server stops the containers for a while, the mirror would report an error every night. Set `DIENSTE_PAUSE_WENN` (e.g. `"systemctl is-active borg-backup.service | grep -Eqx 'active|activating|deactivating'"`) and Heimdall simply skips the Docker services during that time.
 
 ## Grafana (optional)
 

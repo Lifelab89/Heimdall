@@ -30,7 +30,8 @@ WEBROOT="/var/www/html"                 # Webseiten (PHP/HTML) – gleicher Pfad
 DIENSTE=""                              # Docker-Dienste, je eine Datei /etc/heimdall/dienste.d/<name>.conf, z. B. "paperless gitea"
 DIENSTE_PAUSE_WENN=""                   # optional: Befehl, der AUF DEM HAUPTSERVER läuft; Erfolg (Exit 0) = Docker-Dienste diesmal
                                         # auslassen statt Fehlermail – z. B. während das nächtliche Backup die Container anhält:
-                                        # "systemctl is-active -q borg-backup.service || pgrep -f '[m]ein-update.sh' >/dev/null"
+                                        # "systemctl is-active borg-backup.service | grep -Eqx 'active|activating|deactivating' || pgrep -f '[m]ein-update.sh' >/dev/null"
+                                        # (oneshot-Dienste stehen während des Laufs auf "activating" – daher nicht nur is-active -q)
                                         # (die [ ]-Klammer verhindert, dass pgrep die Prüfung selbst findet)
 HINWEIS_HOSTS=""                        # Adressen, die NICHT gespiegelt werden → zeigen im Notbetrieb die Offline-Seite
                                         # z. B. "cloud.example.org fotos.example.org"
