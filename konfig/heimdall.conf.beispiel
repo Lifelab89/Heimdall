@@ -49,6 +49,8 @@ AUSFALL_MINUTEN=5                       # so lange muss der Hauptserver weg sein
 AUSFALL_MINUTEN_WARTUNG=20              # dasselbe im Wartungsfenster (unten)
 WARTUNG_FENSTER="So 22:55-Mo 01:30"     # z. B. Updates mit Neustart; leer = keins
 RUECKKEHR_MINUTEN=30                    # so lange muss der Hauptserver stabil laufen, bis zurückgeschaltet wird
+RETTEN_ORDNER=/root/heimdall-gerettet   # Rückkehr: Dateien, die nur auf dem Hauptserver lagen, landen dort in <Ordner>-<Datum>/
+RETTEN_TAGE=30                          # … und werden nach so vielen Tagen gelöscht
 AUTO_UMSCHALTUNG=0                      # 1 = automatisch umschalten; 0 = nur Mail (erst nach einem Probelauf auf 1!)
 ZERTIFIKAT_TAGE=14                      # im Notbetrieb: Kopien mit weniger Resttagen ersetzt Traefik selbst
 KOPIE_FEHLT_MAIL_NACH=2                 # so viele Kopien hintereinander mit fehlenden Dateien, bis Mail kommt

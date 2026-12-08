@@ -9,3 +9,5 @@ DB_USER="paperless"                     # nur postgres (mariadb nutzt root mit $
 DB_DIENST="paperless-db"                # Name des DB-Dienstes in der docker-compose.yml
 ORDNER="data media"                     # Unterordner von VERZEICHNIS, die kopiert werden (Leerzeichen-getrennt)
 VOLUMES=""                              # zusätzlich Docker-Volumes, z. B. "meindienst_storage"
+RETTEN_OHNE="/index/ /log/ /celerybeat-schedule.db /classification_model.pickle /migration_lock"
+                                        # rsync-Muster, die bei der Rettung vor der Rückkehr nicht zählen (Suchindex, Logs, Cache …)

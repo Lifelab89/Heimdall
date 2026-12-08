@@ -43,7 +43,7 @@ im_wartungsfenster() { [ -n "$WARTUNG_FENSTER" ] || return 1
 }
 
 dienst_laden() {   # lädt /etc/heimdall/dienste.d/<name>.conf in Variablen
-  VERZEICHNIS=""; APP_CONTAINER=""; DB_TYP="keine"; DB_CONTAINER=""; DB_NAME=""; DB_USER=""; DB_DIENST=""; ORDNER=""; VOLUMES=""
+  VERZEICHNIS=""; APP_CONTAINER=""; DB_TYP="keine"; DB_CONTAINER=""; DB_NAME=""; DB_USER=""; DB_DIENST=""; ORDNER=""; VOLUMES=""; RETTEN_OHNE=""
   local f="/etc/heimdall/dienste.d/$1.conf"; [ -r "$f" ] || { echo "Dienst $1: $f fehlt" >&2; return 1; }
   . "$f"
 }

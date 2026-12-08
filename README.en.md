@@ -106,6 +106,9 @@ heimdall zurueck         switch back
 - Heimdall grew out of a private home setup and is built for **this pattern** (Traefik + Apache + Docker Compose).
   Other setups need changes to the scripts.
 - **Deletions** made in website folders during failover are not copied back (only new/changed files).
+- On return, services take the state of the standby server. Files saved on the main server **shortly before the outage**
+  but not yet mirrored are first rescued to `RETTEN_ORDNER-<date>/` and listed in the return mail (deleted after
+  `RETTEN_TAGE`). Their database entries are lost – re-upload the files if needed.
 - Container/network names that exist on both servers may clash on the backup server – adjust the backup server's
   `docker-compose.yml` then (see `bin/heimdall-compose.py`).
 - **No warranty** – do a test run before you rely on it, and keep your normal backups!

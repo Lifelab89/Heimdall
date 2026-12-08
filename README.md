@@ -102,6 +102,9 @@ heimdall zurueck         zurückschalten
 - Heimdall ist aus einem privaten Heim-Setup entstanden und auf **dieses Muster** zugeschnitten (Traefik + Apache + Docker Compose).
   Für andere Setups musst du die Skripte anpassen.
 - Während des Notbetriebs gemachte **Löschungen** in Webseiten-Ordnern werden beim Zurückkopieren nicht übertragen (nur neue/geänderte Dateien).
+- Bei der Rückkehr gilt für Dienste der Stand des Ersatzservers. Dateien, die **kurz vor dem Ausfall** auf dem Hauptserver
+  gespeichert, aber noch nicht gespiegelt wurden, werden vorher nach `RETTEN_ORDNER-<Datum>/` gerettet und in der
+  Rückkehr-Mail aufgelistet (nach `RETTEN_TAGE` gelöscht). Datenbank-Einträge dazu gehen verloren – Dateien bei Bedarf neu hochladen.
 - Container-/Netz-Namen, die auf beiden Servern gleich heißen, können sich auf dem Ersatzserver in die Quere kommen – dann die
   `docker-compose.yml` auf dem Ersatzserver anpassen (siehe `bin/heimdall-compose.py`).
 - **Keine Garantie** – teste mit einem Probelauf, bevor du dich darauf verlässt, und behalte deine normalen Backups!

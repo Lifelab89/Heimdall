@@ -97,6 +97,28 @@ Automatisch wird es nicht noch einmal versucht." fehler; exit 1; }
   T="$DATEN/rueck"; rm -rf "$T"; mkdir -p "$T"
   # 2) Dienste: Dump hier → einspielen dort, Daten zurück
   hssh "docker stop $(app_container) >/dev/null 2>&1" || abbruch "Apps auf $NAME_HAUPT anhalten"
+  # Rettung: Dateien, die NUR auf dem Hauptserver liegen (kurz vor dem Ausfall gespeichert, noch nicht gespiegelt),
+  # würden gleich durch --delete verschwinden → vorher dort nach $RETTEN_ORDNER-<Zeit>/ kopieren und in der Mail nennen.
+  RET="${RETTEN_ORDNER:-/root/heimdall-gerettet}-$(date +%F-%H%M)"; RET_ANZ=0; RET_LISTE=""
+  rette() {   # rette <Name> <Ordner hier> <Ordner dort>   (Ausschlüsse aus RETTEN_OHNE des Dienstes)
+    local n=$1 q=$2 z=$3 f k x; local -a ex=()
+    for x in $RETTEN_OHNE; do ex+=(--exclude "$x"); done
+    f=$(rsync -a --delete -n -i "${ex[@]}" -e "ssh $SSHO" "$q" "$HAUPT_SSH:$z" 2>>"$DATEN/notbetrieb.log") || return 1
+    f=$(printf '%s\n' "$f" | sed -n 's/^\*deleting  *//p' | grep -v '/$')
+    [ -n "$f" ] || return 0
+    printf '%s\n' "$f" | tr '\n' '\0' | hssh_in "mkdir -p '$RET/$n' && cd '$z' && xargs -0 cp -a --parents -t '$RET/$n'" || return 1
+    k=$(printf '%s\n' "$f" | wc -l); RET_ANZ=$((RET_ANZ+k))
+    RET_LISTE+="
+$n ($k):
+$(printf '%s\n' "$f" | head -20 | sed 's/^/  • /')$([ $k -gt 20 ] && printf '\n  … und %s weitere' $((k-20)))"
+    say "Gerettet ($n): $k Datei(en) → $RET/$n"
+  }
+  for d in $DIENSTE; do
+    dienst_laden "$d" || continue
+    for o in $ORDNER; do rette "$d-$o" "$VERZEICHNIS/$o/" "$VERZEICHNIS/$o/" || abbruch "Rettung $d/$o"; done
+    for v in $VOLUMES; do rette "$d-$v" "/var/lib/docker/volumes/$v/_data/" "/var/lib/docker/volumes/$v/_data/" || abbruch "Rettung Volume $v"; done
+  done
+  hssh "find '$(dirname "$RET")' -maxdepth 1 -type d -name '$(basename "${RETTEN_ORDNER:-/root/heimdall-gerettet}")-*' -mtime +${RETTEN_TAGE:-30} -exec rm -rf {} +" || true
   for d in $DIENSTE; do
     dienst_laden "$d" || continue
     case "$DB_TYP" in
@@ -131,6 +153,10 @@ Automatisch wird es nicht noch einmal versucht." fehler; exit 1; }
   echo "$(date +%s) ende" >> "$DATEN/umschaltungen.log"; say "Rückkehr fertig, DNS → $IP"
   "$HBIN/heimdall-spiegel" >> "$DATEN/notbetrieb.log" 2>&1 8>&- &
   mail "Zurück auf $NAME_HAUPT$([ $DNSRC = 0 ] || echo ' (DNS unvollständig!)')" "Alle Änderungen aus dem Notbetrieb sind zurückkopiert, $NAME_HAUPT ist wieder der Hauptserver.
+
+$([ $RET_ANZ = 0 ] && echo "Gerettete Dateien: 0 – auf $NAME_HAUPT ging nichts verloren." || echo "⚠️ $RET_ANZ Datei(en) lagen nur auf $NAME_HAUPT (kurz vor dem Ausfall gespeichert, noch nicht gespiegelt).
+Sie sind nicht mehr in den Diensten, aber gerettet auf $NAME_HAUPT unter $RET
+(wird nach ${RETTEN_TAGE:-30} Tagen gelöscht) – bei Bedarf neu hochladen:$RET_LISTE")
 
 DNS:
 $DNSERG" ok
